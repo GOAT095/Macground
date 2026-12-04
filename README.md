@@ -128,4 +128,4 @@ Distributed under the **MIT License**.
 
 ## Demo
 
-[Watch Demo](show.mov)
+[Watch Demo](show.mp4)
