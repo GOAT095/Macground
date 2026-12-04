@@ -125,3 +125,7 @@ usage: Macground.py [-h] [--mode {both,desktop,lockscreen}]
 ## 📄 License
 
 Distributed under the **MIT License**.
+
+## Demo
+
+[Watch Demo](show.mov)
