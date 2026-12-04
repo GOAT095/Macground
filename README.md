@@ -130,8 +130,12 @@ Distributed under the **MIT License**.
 
 ## Demo
 
-[Watch Demo](show.mov)
+<<<<<<< HEAD
+[Watch Demo](show.mp4)
 
 
 
 
+=======
+[Watch Demo](show.mp4)
+>>>>>>> 334969c (docs: compress demo video to max and update README)
