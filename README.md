@@ -99,7 +99,9 @@ usage: Macground.py [-h] [--mode {both,desktop,lockscreen}]
                     [--stop] [--list-lockscreen-slots] [--restore-lockscreen]
                     [video]
 ```
-[![Architecture diagram of goat095/macground](https://gitdiagram.com/goat095/macground/diagram.png)](https://gitdiagram.com/goat095/macground?utm_source=readme&utm_medium=picture)| Flag | Description | Default | Requires `sudo`? |
+[![Architecture diagram of goat095/macground](https://gitdiagram.com/goat095/macground/diagram.png)](https://gitdiagram.com/goat095/macground?utm_source=readme&utm_medium=picture)
+
+| Flag | Description | Default | Requires `sudo`? |
 | :--- | :--- | :---: | :---: |
 | `video` | Path to a video file (`.mp4`, `.mov`, `.m4v`), GIF (`.gif`), or directory of wallpapers. | — | Mode dependent |
 | `--mode {both,desktop,lockscreen}` | Wallpaper target. `desktop` requires no sudo. | `both` | Yes for lockscreen/both |
@@ -130,12 +132,4 @@ Distributed under the **MIT License**.
 
 ## Demo
 
-<<<<<<< HEAD
 [Watch Demo](show.mp4)
-
-
-
-
-=======
-[Watch Demo](show.mp4)
->>>>>>> 334969c (docs: compress demo video to max and update README)
