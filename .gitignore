@@ -3,6 +3,7 @@
 *.gif
 *.jpg
 *.png
+!preview.png
 *.jpeg
 *.bmp
 *.tiff
@@ -16,4 +17,5 @@
 __pycache__/
 .wallpaper_cache
 *cache*
+bg/
 .DS_Store

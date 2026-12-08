@@ -48,16 +48,637 @@ func scanMediaFolder(dirURL: URL) -> [URL] {
         .sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
 }
 
+func makeCardView() -> NSView {
+    let v = NSView()
+    v.translatesAutoresizingMaskIntoConstraints = false
+    v.wantsLayer = true
+    v.layer?.cornerRadius = 11
+    v.layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.055).cgColor
+    v.layer?.borderWidth = 1.0
+    v.layer?.borderColor = NSColor.labelColor.withAlphaComponent(0.08).cgColor
+    return v
+}
+
+func makeHairlineDivider() -> NSView {
+    let d = NSView()
+    d.translatesAutoresizingMaskIntoConstraints = false
+    d.wantsLayer = true
+    d.layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.08).cgColor
+    d.heightAnchor.constraint(equalToConstant: 1).isActive = true
+    return d
+}
+
+class PopoverContentViewController: NSViewController {
+    weak var appDelegate: WallpaperAppDelegate?
+
+    private var statusBadgeView = NSView()
+    private var statusDotView = NSView()
+    private var statusLabel = NSTextField(labelWithString: "Playing")
+
+    private var thumbView = NSImageView()
+    private var titleLabel = NSTextField(labelWithString: "")
+    private var subtitleLabel = NSTextField(labelWithString: "")
+
+    private var prevButton = NSButton()
+    private var playPauseButton = NSButton()
+    private var nextButton = NSButton()
+    private var chooseButton = NSButton()
+
+    private var speedControl = NSSegmentedControl()
+    private var scaleControl = NSSegmentedControl()
+
+    private var batterySwitch = NSSwitch()
+    private var lowPowerSwitch = NSSwitch()
+
+    private var playlistCard = makeCardView()
+    private var shuffleSwitch = NSSwitch()
+    private var intervalPopup = NSPopUpButton(frame: .zero, pullsDown: false)
+
+    private var recentsPopup = NSPopUpButton(frame: .zero, pullsDown: false)
+
+    private var lastThumbURL: URL?
+
+    override func loadView() {
+        let root = NSVisualEffectView(frame: NSRect(x: 0, y: 0, width: 342, height: 100))
+        root.material = .popover
+        root.blendingMode = .behindWindow
+        root.state = .active
+        root.translatesAutoresizingMaskIntoConstraints = false
+
+        let mainStack = NSStackView()
+        mainStack.orientation = .vertical
+        mainStack.alignment = .leading
+        mainStack.spacing = 10
+        mainStack.edgeInsets = NSEdgeInsets(top: 14, left: 14, bottom: 14, right: 14)
+        mainStack.translatesAutoresizingMaskIntoConstraints = false
+
+        root.addSubview(mainStack)
+        NSLayoutConstraint.activate([
+            root.widthAnchor.constraint(equalToConstant: 342),
+            mainStack.topAnchor.constraint(equalTo: root.topAnchor),
+            mainStack.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            mainStack.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            mainStack.bottomAnchor.constraint(equalTo: root.bottomAnchor)
+        ])
+
+        // 1. Header Row
+        let headerRow = NSStackView()
+        headerRow.orientation = .horizontal
+        headerRow.alignment = .centerY
+        headerRow.spacing = 8
+        headerRow.translatesAutoresizingMaskIntoConstraints = false
+
+        let appIconView = NSImageView()
+        if let sym = NSImage(systemSymbolName: "play.desktopcomputer", accessibilityDescription: nil) {
+            let cfg = NSImage.SymbolConfiguration(pointSize: 15, weight: .semibold)
+            appIconView.image = sym.withSymbolConfiguration(cfg)
+            appIconView.contentTintColor = .controlAccentColor
+        }
+        appIconView.translatesAutoresizingMaskIntoConstraints = false
+
+        let appTitle = NSTextField(labelWithString: "Macground")
+        appTitle.font = NSFont.systemFont(ofSize: 14, weight: .semibold)
+        appTitle.textColor = .labelColor
+
+        statusBadgeView.translatesAutoresizingMaskIntoConstraints = false
+        statusBadgeView.wantsLayer = true
+        statusBadgeView.layer?.cornerRadius = 9
+        statusBadgeView.layer?.backgroundColor = NSColor.systemGreen.withAlphaComponent(0.16).cgColor
+
+        statusDotView.translatesAutoresizingMaskIntoConstraints = false
+        statusDotView.wantsLayer = true
+        statusDotView.layer?.cornerRadius = 3
+        statusDotView.layer?.backgroundColor = NSColor.systemGreen.cgColor
+        NSLayoutConstraint.activate([
+            statusDotView.widthAnchor.constraint(equalToConstant: 6),
+            statusDotView.heightAnchor.constraint(equalToConstant: 6)
+        ])
+
+        statusLabel.font = NSFont.systemFont(ofSize: 10.5, weight: .medium)
+        statusLabel.textColor = .systemGreen
+
+        let badgeStack = NSStackView(views: [statusDotView, statusLabel])
+        badgeStack.orientation = .horizontal
+        badgeStack.alignment = .centerY
+        badgeStack.spacing = 5
+        badgeStack.edgeInsets = NSEdgeInsets(top: 3, left: 7, bottom: 3, right: 8)
+        badgeStack.translatesAutoresizingMaskIntoConstraints = false
+        statusBadgeView.addSubview(badgeStack)
+        NSLayoutConstraint.activate([
+            badgeStack.topAnchor.constraint(equalTo: statusBadgeView.topAnchor),
+            badgeStack.bottomAnchor.constraint(equalTo: statusBadgeView.bottomAnchor),
+            badgeStack.leadingAnchor.constraint(equalTo: statusBadgeView.leadingAnchor),
+            badgeStack.trailingAnchor.constraint(equalTo: statusBadgeView.trailingAnchor)
+        ])
+
+        let spacer = NSView()
+        spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+
+        let quitBtn = NSButton()
+        quitBtn.bezelStyle = .texturedRounded
+        quitBtn.isBordered = false
+        quitBtn.title = ""
+        quitBtn.toolTip = "Quit Macground"
+        if let qImg = NSImage(systemSymbolName: "power", accessibilityDescription: "Quit") {
+            let cfg = NSImage.SymbolConfiguration(pointSize: 12, weight: .medium)
+            quitBtn.image = qImg.withSymbolConfiguration(cfg)
+            quitBtn.contentTintColor = .secondaryLabelColor
+        }
+        quitBtn.target = self
+        quitBtn.action = #selector(onQuit)
+
+        headerRow.addArrangedSubview(appIconView)
+        headerRow.addArrangedSubview(appTitle)
+        headerRow.addArrangedSubview(statusBadgeView)
+        headerRow.addArrangedSubview(spacer)
+        headerRow.addArrangedSubview(quitBtn)
+        mainStack.addArrangedSubview(headerRow)
+        headerRow.widthAnchor.constraint(equalTo: mainStack.widthAnchor, constant: -28).isActive = true
+
+        // 2. Hero Now Playing Card
+        let heroCard = makeCardView()
+        let heroStack = NSStackView()
+        heroStack.orientation = .vertical
+        heroStack.alignment = .leading
+        heroStack.spacing = 10
+        heroStack.edgeInsets = NSEdgeInsets(top: 11, left: 11, bottom: 11, right: 11)
+        heroStack.translatesAutoresizingMaskIntoConstraints = false
+        heroCard.addSubview(heroStack)
+        NSLayoutConstraint.activate([
+            heroStack.topAnchor.constraint(equalTo: heroCard.topAnchor),
+            heroStack.bottomAnchor.constraint(equalTo: heroCard.bottomAnchor),
+            heroStack.leadingAnchor.constraint(equalTo: heroCard.leadingAnchor),
+            heroStack.trailingAnchor.constraint(equalTo: heroCard.trailingAnchor)
+        ])
+
+        let mediaInfoRow = NSStackView()
+        mediaInfoRow.orientation = .horizontal
+        mediaInfoRow.alignment = .centerY
+        mediaInfoRow.spacing = 10
+        mediaInfoRow.translatesAutoresizingMaskIntoConstraints = false
+
+        thumbView.translatesAutoresizingMaskIntoConstraints = false
+        thumbView.wantsLayer = true
+        thumbView.layer?.cornerRadius = 7
+        thumbView.layer?.masksToBounds = true
+        thumbView.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.35).cgColor
+        thumbView.imageScaling = .scaleProportionallyUpOrDown
+        NSLayoutConstraint.activate([
+            thumbView.widthAnchor.constraint(equalToConstant: 68),
+            thumbView.heightAnchor.constraint(equalToConstant: 42)
+        ])
+
+        titleLabel.font = NSFont.systemFont(ofSize: 12.5, weight: .semibold)
+        titleLabel.lineBreakMode = .byTruncatingMiddle
+        titleLabel.maximumNumberOfLines = 1
+        titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+        subtitleLabel.font = NSFont.systemFont(ofSize: 11, weight: .regular)
+        subtitleLabel.textColor = .secondaryLabelColor
+        subtitleLabel.lineBreakMode = .byTruncatingTail
+
+        let textCol = NSStackView(views: [titleLabel, subtitleLabel])
+        textCol.orientation = .vertical
+        textCol.alignment = .leading
+        textCol.spacing = 2
+        textCol.translatesAutoresizingMaskIntoConstraints = false
+
+        mediaInfoRow.addArrangedSubview(thumbView)
+        mediaInfoRow.addArrangedSubview(textCol)
+        heroStack.addArrangedSubview(mediaInfoRow)
+        mediaInfoRow.widthAnchor.constraint(equalTo: heroStack.widthAnchor, constant: -22).isActive = true
+
+        // Transport Buttons
+        let transportRow = NSStackView()
+        transportRow.orientation = .horizontal
+        transportRow.alignment = .centerY
+        transportRow.spacing = 6
+        transportRow.translatesAutoresizingMaskIntoConstraints = false
+
+        func styleIconBtn(_ btn: NSButton, symbol: String, tooltip: String) {
+            btn.bezelStyle = .rounded
+            btn.title = ""
+            btn.toolTip = tooltip
+            btn.translatesAutoresizingMaskIntoConstraints = false
+            if let img = NSImage(systemSymbolName: symbol, accessibilityDescription: tooltip) {
+                let cfg = NSImage.SymbolConfiguration(pointSize: 12, weight: .medium)
+                btn.image = img.withSymbolConfiguration(cfg)
+            }
+            btn.widthAnchor.constraint(equalToConstant: 32).isActive = true
+            btn.heightAnchor.constraint(equalToConstant: 26).isActive = true
+        }
+
+        styleIconBtn(prevButton, symbol: "backward.fill", tooltip: "Previous Wallpaper")
+        prevButton.target = self
+        prevButton.action = #selector(onPrev)
+
+        playPauseButton.bezelStyle = .rounded
+        playPauseButton.keyEquivalent = ""
+        playPauseButton.translatesAutoresizingMaskIntoConstraints = false
+        playPauseButton.heightAnchor.constraint(equalToConstant: 26).isActive = true
+        playPauseButton.target = self
+        playPauseButton.action = #selector(onPlayPause)
+
+        styleIconBtn(nextButton, symbol: "forward.fill", tooltip: "Next Wallpaper")
+        nextButton.target = self
+        nextButton.action = #selector(onNext)
+
+        chooseButton.bezelStyle = .rounded
+        chooseButton.title = " Change…"
+        chooseButton.font = NSFont.systemFont(ofSize: 11.5, weight: .medium)
+        chooseButton.translatesAutoresizingMaskIntoConstraints = false
+        if let fImg = NSImage(systemSymbolName: "photo.badge.plus", accessibilityDescription: nil) {
+            let cfg = NSImage.SymbolConfiguration(pointSize: 11, weight: .medium)
+            chooseButton.image = fImg.withSymbolConfiguration(cfg)
+            chooseButton.imagePosition = .imageLeading
+        }
+        chooseButton.heightAnchor.constraint(equalToConstant: 26).isActive = true
+        chooseButton.target = self
+        chooseButton.action = #selector(onChoose)
+
+        transportRow.addArrangedSubview(prevButton)
+        transportRow.addArrangedSubview(playPauseButton)
+        transportRow.addArrangedSubview(nextButton)
+        let tSpacer = NSView()
+        tSpacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        transportRow.addArrangedSubview(tSpacer)
+        transportRow.addArrangedSubview(chooseButton)
+
+        heroStack.addArrangedSubview(transportRow)
+        transportRow.widthAnchor.constraint(equalTo: heroStack.widthAnchor, constant: -22).isActive = true
+
+        mainStack.addArrangedSubview(heroCard)
+        heroCard.widthAnchor.constraint(equalTo: mainStack.widthAnchor, constant: -28).isActive = true
+
+        // 3. Playback & Display Card
+        let playbackCard = makeCardView()
+        let playbackStack = NSStackView()
+        playbackStack.orientation = .vertical
+        playbackStack.alignment = .leading
+        playbackStack.spacing = 8
+        playbackStack.edgeInsets = NSEdgeInsets(top: 10, left: 11, bottom: 10, right: 11)
+        playbackStack.translatesAutoresizingMaskIntoConstraints = false
+        playbackCard.addSubview(playbackStack)
+        NSLayoutConstraint.activate([
+            playbackStack.topAnchor.constraint(equalTo: playbackCard.topAnchor),
+            playbackStack.bottomAnchor.constraint(equalTo: playbackCard.bottomAnchor),
+            playbackStack.leadingAnchor.constraint(equalTo: playbackCard.leadingAnchor),
+            playbackStack.trailingAnchor.constraint(equalTo: playbackCard.trailingAnchor)
+        ])
+
+        speedControl = NSSegmentedControl(labels: ["0.5x", "0.75x", "1x", "1.5x", "2x"], trackingMode: .selectOne, target: self, action: #selector(onSpeedChanged(_:)))
+        speedControl.controlSize = .small
+        speedControl.segmentStyle = .rounded
+
+        let speedRow = makeControlRow(icon: "speedometer", label: "Speed", control: speedControl)
+        playbackStack.addArrangedSubview(speedRow)
+        speedRow.widthAnchor.constraint(equalTo: playbackStack.widthAnchor, constant: -22).isActive = true
+
+        let div1 = makeHairlineDivider()
+        playbackStack.addArrangedSubview(div1)
+        div1.widthAnchor.constraint(equalTo: playbackStack.widthAnchor, constant: -22).isActive = true
+
+        scaleControl = NSSegmentedControl(labels: ["Fill", "Fit"], trackingMode: .selectOne, target: self, action: #selector(onScaleChanged(_:)))
+        scaleControl.controlSize = .small
+        scaleControl.segmentStyle = .rounded
+
+        let scaleRow = makeControlRow(icon: "aspectratio", label: "Display", control: scaleControl)
+        playbackStack.addArrangedSubview(scaleRow)
+        scaleRow.widthAnchor.constraint(equalTo: playbackStack.widthAnchor, constant: -22).isActive = true
+
+        mainStack.addArrangedSubview(playbackCard)
+        playbackCard.widthAnchor.constraint(equalTo: mainStack.widthAnchor, constant: -28).isActive = true
+
+        // 4. Energy & Battery Saver Card (BatFi Style)
+        let energyCard = makeCardView()
+        let energyStack = NSStackView()
+        energyStack.orientation = .vertical
+        energyStack.alignment = .leading
+        energyStack.spacing = 8
+        energyStack.edgeInsets = NSEdgeInsets(top: 10, left: 11, bottom: 10, right: 11)
+        energyStack.translatesAutoresizingMaskIntoConstraints = false
+        energyCard.addSubview(energyStack)
+        NSLayoutConstraint.activate([
+            energyStack.topAnchor.constraint(equalTo: energyCard.topAnchor),
+            energyStack.bottomAnchor.constraint(equalTo: energyCard.bottomAnchor),
+            energyStack.leadingAnchor.constraint(equalTo: energyCard.leadingAnchor),
+            energyStack.trailingAnchor.constraint(equalTo: energyCard.trailingAnchor)
+        ])
+
+        batterySwitch.controlSize = .mini
+        batterySwitch.target = self
+        batterySwitch.action = #selector(onToggleBattery)
+        let batRow = makeControlRow(icon: "battery.50", label: "Pause on Battery", control: batterySwitch)
+        energyStack.addArrangedSubview(batRow)
+        batRow.widthAnchor.constraint(equalTo: energyStack.widthAnchor, constant: -22).isActive = true
+
+        let div2 = makeHairlineDivider()
+        energyStack.addArrangedSubview(div2)
+        div2.widthAnchor.constraint(equalTo: energyStack.widthAnchor, constant: -22).isActive = true
+
+        lowPowerSwitch.controlSize = .mini
+        lowPowerSwitch.target = self
+        lowPowerSwitch.action = #selector(onToggleLowPower)
+        let lpRow = makeControlRow(icon: "leaf.fill", label: "Pause in Low Power", control: lowPowerSwitch)
+        energyStack.addArrangedSubview(lpRow)
+        lpRow.widthAnchor.constraint(equalTo: energyStack.widthAnchor, constant: -22).isActive = true
+
+        mainStack.addArrangedSubview(energyCard)
+        energyCard.widthAnchor.constraint(equalTo: mainStack.widthAnchor, constant: -28).isActive = true
+
+        // 5. Playlist & Rotation Card (shown when playlist > 1)
+        let plStack = NSStackView()
+        plStack.orientation = .vertical
+        plStack.alignment = .leading
+        plStack.spacing = 8
+        plStack.edgeInsets = NSEdgeInsets(top: 10, left: 11, bottom: 10, right: 11)
+        plStack.translatesAutoresizingMaskIntoConstraints = false
+        playlistCard.addSubview(plStack)
+        NSLayoutConstraint.activate([
+            plStack.topAnchor.constraint(equalTo: playlistCard.topAnchor),
+            plStack.bottomAnchor.constraint(equalTo: playlistCard.bottomAnchor),
+            plStack.leadingAnchor.constraint(equalTo: playlistCard.leadingAnchor),
+            plStack.trailingAnchor.constraint(equalTo: playlistCard.trailingAnchor)
+        ])
+
+        shuffleSwitch.controlSize = .mini
+        shuffleSwitch.target = self
+        shuffleSwitch.action = #selector(onToggleShuffle)
+        let shufRow = makeControlRow(icon: "shuffle", label: "Shuffle Playlist", control: shuffleSwitch)
+        plStack.addArrangedSubview(shufRow)
+        shufRow.widthAnchor.constraint(equalTo: plStack.widthAnchor, constant: -22).isActive = true
+
+        let div3 = makeHairlineDivider()
+        plStack.addArrangedSubview(div3)
+        div3.widthAnchor.constraint(equalTo: plStack.widthAnchor, constant: -22).isActive = true
+
+        intervalPopup.controlSize = .small
+        intervalPopup.font = NSFont.systemFont(ofSize: 11.5)
+        intervalPopup.target = self
+        intervalPopup.action = #selector(onIntervalChanged(_:))
+        let intervals: [(String, TimeInterval)] = [
+            ("Manual", 0), ("1 min", 60), ("5 min", 300), ("15 min", 900), ("30 min", 1800), ("1 hour", 3600)
+        ]
+        for (title, sec) in intervals {
+            intervalPopup.addItem(withTitle: title)
+            intervalPopup.lastItem?.representedObject = NSNumber(value: sec)
+        }
+        let rotRow = makeControlRow(icon: "timer", label: "Auto-Rotate", control: intervalPopup)
+        plStack.addArrangedSubview(rotRow)
+        rotRow.widthAnchor.constraint(equalTo: plStack.widthAnchor, constant: -22).isActive = true
+
+        mainStack.addArrangedSubview(playlistCard)
+        playlistCard.widthAnchor.constraint(equalTo: mainStack.widthAnchor, constant: -28).isActive = true
+
+        // 6. Recents Card
+        let recentsCard = makeCardView()
+        let recentsStack = NSStackView()
+        recentsStack.orientation = .horizontal
+        recentsStack.alignment = .centerY
+        recentsStack.spacing = 8
+        recentsStack.edgeInsets = NSEdgeInsets(top: 8, left: 11, bottom: 8, right: 11)
+        recentsStack.translatesAutoresizingMaskIntoConstraints = false
+        recentsCard.addSubview(recentsStack)
+        NSLayoutConstraint.activate([
+            recentsStack.topAnchor.constraint(equalTo: recentsCard.topAnchor),
+            recentsStack.bottomAnchor.constraint(equalTo: recentsCard.bottomAnchor),
+            recentsStack.leadingAnchor.constraint(equalTo: recentsCard.leadingAnchor),
+            recentsStack.trailingAnchor.constraint(equalTo: recentsCard.trailingAnchor)
+        ])
+
+        recentsPopup.controlSize = .small
+        recentsPopup.font = NSFont.systemFont(ofSize: 11.5)
+        recentsPopup.target = self
+        recentsPopup.action = #selector(onRecentSelected(_:))
+        recentsPopup.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+        let recRow = makeControlRow(icon: "clock.arrow.circlepath", label: "Recents", control: recentsPopup)
+        recentsStack.addArrangedSubview(recRow)
+        recRow.widthAnchor.constraint(equalTo: recentsStack.widthAnchor, constant: -22).isActive = true
+
+        mainStack.addArrangedSubview(recentsCard)
+        recentsCard.widthAnchor.constraint(equalTo: mainStack.widthAnchor, constant: -28).isActive = true
+
+        self.view = root
+    }
+
+    private func makeControlRow(icon: String, label: String, control: NSView) -> NSStackView {
+        let row = NSStackView()
+        row.orientation = .horizontal
+        row.alignment = .centerY
+        row.spacing = 8
+        row.translatesAutoresizingMaskIntoConstraints = false
+
+        let iv = NSImageView()
+        if let sym = NSImage(systemSymbolName: icon, accessibilityDescription: nil) {
+            let cfg = NSImage.SymbolConfiguration(pointSize: 12, weight: .medium)
+            iv.image = sym.withSymbolConfiguration(cfg)
+            iv.contentTintColor = .secondaryLabelColor
+        }
+        iv.translatesAutoresizingMaskIntoConstraints = false
+        iv.widthAnchor.constraint(equalToConstant: 16).isActive = true
+
+        let lbl = NSTextField(labelWithString: label)
+        lbl.font = NSFont.systemFont(ofSize: 12, weight: .medium)
+        lbl.textColor = .labelColor
+        lbl.setContentCompressionResistancePriority(.required, for: .horizontal)
+
+        let sp = NSView()
+        sp.setContentHuggingPriority(.defaultLow, for: .horizontal)
+
+        row.addArrangedSubview(iv)
+        row.addArrangedSubview(lbl)
+        row.addArrangedSubview(sp)
+        row.addArrangedSubview(control)
+        return row
+    }
+
+    func refreshUI() {
+        guard let d = appDelegate else { return }
+
+        titleLabel.stringValue = d.mediaURL.lastPathComponent
+        let mediaType = d.isGIF ? "Animated GIF" : "Video Wallpaper"
+        if d.playlist.count > 1 {
+            subtitleLabel.stringValue = "\(mediaType) • \(d.playlistIndex + 1) of \(d.playlist.count)"
+        } else {
+            subtitleLabel.stringValue = mediaType
+        }
+
+        // Status badge
+        let onBattery = isRunningOnBattery()
+        let inLowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
+        let batteryBlock = d.pauseOnBattery && onBattery
+        let lowPowerBlock = d.pauseOnLowPower && inLowPower
+        let isPaused = d.userManuallyPaused || d.isScreenLocked || d.isDisplayAsleep || batteryBlock || lowPowerBlock
+
+        if batteryBlock {
+            statusLabel.stringValue = "On Battery"
+            statusLabel.textColor = .systemOrange
+            statusDotView.layer?.backgroundColor = NSColor.systemOrange.cgColor
+            statusBadgeView.layer?.backgroundColor = NSColor.systemOrange.withAlphaComponent(0.16).cgColor
+        } else if lowPowerBlock {
+            statusLabel.stringValue = "Low Power"
+            statusLabel.textColor = .systemYellow
+            statusDotView.layer?.backgroundColor = NSColor.systemYellow.cgColor
+            statusBadgeView.layer?.backgroundColor = NSColor.systemYellow.withAlphaComponent(0.16).cgColor
+        } else if isPaused {
+            statusLabel.stringValue = "Paused"
+            statusLabel.textColor = .secondaryLabelColor
+            statusDotView.layer?.backgroundColor = NSColor.secondaryLabelColor.cgColor
+            statusBadgeView.layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.08).cgColor
+        } else {
+            statusLabel.stringValue = "Playing"
+            statusLabel.textColor = .systemGreen
+            statusDotView.layer?.backgroundColor = NSColor.systemGreen.cgColor
+            statusBadgeView.layer?.backgroundColor = NSColor.systemGreen.withAlphaComponent(0.16).cgColor
+        }
+
+        // Transport
+        let hasPlaylist = d.playlist.count > 1
+        prevButton.isEnabled = hasPlaylist
+        nextButton.isEnabled = hasPlaylist
+
+        if isPaused {
+            playPauseButton.title = " Resume"
+            if let img = NSImage(systemSymbolName: "play.fill", accessibilityDescription: "Resume") {
+                let cfg = NSImage.SymbolConfiguration(pointSize: 11, weight: .semibold)
+                playPauseButton.image = img.withSymbolConfiguration(cfg)
+                playPauseButton.imagePosition = .imageLeading
+            }
+        } else {
+            playPauseButton.title = " Pause"
+            if let img = NSImage(systemSymbolName: "pause.fill", accessibilityDescription: "Pause") {
+                let cfg = NSImage.SymbolConfiguration(pointSize: 11, weight: .semibold)
+                playPauseButton.image = img.withSymbolConfiguration(cfg)
+                playPauseButton.imagePosition = .imageLeading
+            }
+        }
+
+        // Speed
+        let speeds: [Float] = [0.5, 0.75, 1.0, 1.5, 2.0]
+        speedControl.isEnabled = !d.isGIF
+        if let idx = speeds.enumerated().min(by: { abs($0.element - d.currentSpeed) < abs($1.element - d.currentSpeed) })?.offset {
+            speedControl.selectedSegment = idx
+        }
+
+        // Scale
+        scaleControl.selectedSegment = d.fillScreen ? 0 : 1
+
+        // Switches
+        batterySwitch.state = d.pauseOnBattery ? .on : .off
+        lowPowerSwitch.state = d.pauseOnLowPower ? .on : .off
+
+        // Playlist card
+        playlistCard.isHidden = !hasPlaylist
+        shuffleSwitch.state = d.isShuffle ? .on : .off
+        for i in 0..<intervalPopup.numberOfItems {
+            if let num = intervalPopup.item(at: i)?.representedObject as? NSNumber,
+               abs(num.doubleValue - d.rotationInterval) < 1.0 {
+                intervalPopup.selectItem(at: i)
+                break
+            }
+        }
+
+        // Recents popup
+        recentsPopup.removeAllItems()
+        let recents = d.loadRecents()
+        if recents.isEmpty {
+            recentsPopup.addItem(withTitle: "No Recents")
+            recentsPopup.isEnabled = false
+        } else {
+            recentsPopup.isEnabled = true
+            for path in recents {
+                let u = URL(fileURLWithPath: path)
+                recentsPopup.addItem(withTitle: u.lastPathComponent)
+                recentsPopup.lastItem?.representedObject = path
+                if path == d.mediaURL.path {
+                    recentsPopup.select(recentsPopup.lastItem)
+                }
+            }
+            recentsPopup.menu?.addItem(NSMenuItem.separator())
+            recentsPopup.addItem(withTitle: "Clear Recents")
+            recentsPopup.lastItem?.representedObject = "__CLEAR__"
+        }
+
+        // Thumbnail
+        if lastThumbURL != d.mediaURL {
+            lastThumbURL = d.mediaURL
+            loadThumbnail(for: d.mediaURL, isGIF: d.isGIF)
+        }
+    }
+
+    private func loadThumbnail(for url: URL, isGIF: Bool) {
+        if isGIF {
+            thumbView.image = NSImage(contentsOf: url)
+            return
+        }
+        thumbView.image = NSImage(systemSymbolName: "film", accessibilityDescription: nil)
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let asset = AVURLAsset(url: url)
+            let gen = AVAssetImageGenerator(asset: asset)
+            gen.appliesPreferredTrackTransform = true
+            gen.maximumSize = CGSize(width: 240, height: 150)
+            var actual = CMTime.zero
+            if let cgImg = try? gen.copyCGImage(at: CMTime(seconds: 0.2, preferredTimescale: 600), actualTime: &actual) {
+                let nsImg = NSImage(cgImage: cgImg, size: NSSize(width: cgImg.width, height: cgImg.height))
+                DispatchQueue.main.async {
+                    if self?.lastThumbURL == url {
+                        self?.thumbView.image = nsImg
+                    }
+                }
+            }
+        }
+    }
+
+    @objc func onQuit() { appDelegate?.quitApp() }
+    @objc func onPrev() { appDelegate?.playPreviousWallpaper() }
+    @objc func onNext() { appDelegate?.playNextWallpaper() }
+    @objc func onPlayPause() { appDelegate?.togglePlayPause() }
+    @objc func onChoose() {
+        appDelegate?.popover?.performClose(nil)
+        appDelegate?.openWallpaperFilePicker()
+    }
+    @objc func onSpeedChanged(_ sender: NSSegmentedControl) {
+        let speeds: [Float] = [0.5, 0.75, 1.0, 1.5, 2.0]
+        let idx = sender.selectedSegment
+        guard idx >= 0 && idx < speeds.count else { return }
+        appDelegate?.applySpeed(speeds[idx])
+    }
+    @objc func onScaleChanged(_ sender: NSSegmentedControl) {
+        appDelegate?.setFillScreen(sender.selectedSegment == 0)
+    }
+    @objc func onToggleBattery() { appDelegate?.togglePauseOnBattery() }
+    @objc func onToggleLowPower() { appDelegate?.togglePauseOnLowPower() }
+    @objc func onToggleShuffle() { appDelegate?.toggleShuffle() }
+    @objc func onIntervalChanged(_ sender: NSPopUpButton) {
+        guard let num = sender.selectedItem?.representedObject as? NSNumber else { return }
+        appDelegate?.setRotationInterval(num.doubleValue)
+    }
+    @objc func onRecentSelected(_ sender: NSPopUpButton) {
+        guard let obj = sender.selectedItem?.representedObject as? String else { return }
+        if obj == "__CLEAR__" {
+            appDelegate?.clearRecents()
+        } else {
+            let u = URL(fileURLWithPath: obj)
+            appDelegate?.playlist = [u]
+            appDelegate?.playlistIndex = 0
+            appDelegate?.restartRotationTimer()
+            appDelegate?.switchMedia(url: u)
+        }
+    }
+}
+
 class WallpaperAppDelegate: NSObject, NSApplicationDelegate {
     var windows: [NSWindow] = []
     var players: [AVQueuePlayer] = []
     var loopers: [AVPlayerLooper] = []
     var imageViews: [NSImageView] = []
     var statusItem: NSStatusItem?
-    var playPauseMenuItem: NSMenuItem?
+    var popover: NSPopover?
+    var popoverVC: PopoverContentViewController?
     var userManuallyPaused = false
     var mediaURL: URL
-    let fillScreen: Bool
+    var fillScreen: Bool
     var isGIF: Bool
     var currentSpeed: Float
 
@@ -73,7 +694,7 @@ class WallpaperAppDelegate: NSObject, NSApplicationDelegate {
     var playlist: [URL] = []
     var playlistIndex: Int = 0
     var isShuffle: Bool = false
-    var rotationInterval: TimeInterval = 0 // 0 = disabled
+    var rotationInterval: TimeInterval = 0
     var rotationTimer: Timer?
 
     var recentsURL: URL {
@@ -195,185 +816,91 @@ class WallpaperAppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    func makeMenuBarIcon(isPaused: Bool) -> NSImage {
+        let size = NSSize(width: 18, height: 18)
+        let image = NSImage(size: size, flipped: false) { _ in
+            NSColor.black.setStroke()
+            NSColor.black.setFill()
+
+            let frameRect = NSRect(x: 1.5, y: 4.25, width: 15.0, height: 10.5)
+            let framePath = NSBezierPath(roundedRect: frameRect, xRadius: 2.2, yRadius: 2.2)
+            framePath.lineWidth = 1.5
+            framePath.stroke()
+
+            let standStem = NSBezierPath()
+            standStem.lineWidth = 1.5
+            standStem.lineCapStyle = .round
+            standStem.move(to: NSPoint(x: 9.0, y: 4.25))
+            standStem.line(to: NSPoint(x: 9.0, y: 2.25))
+            standStem.stroke()
+
+            let standBase = NSBezierPath()
+            standBase.lineWidth = 1.5
+            standBase.lineCapStyle = .round
+            standBase.move(to: NSPoint(x: 6.0, y: 2.25))
+            standBase.line(to: NSPoint(x: 12.0, y: 2.25))
+            standBase.stroke()
+
+            if isPaused {
+                let leftBar = NSBezierPath(roundedRect: NSRect(x: 6.75, y: 7.0, width: 1.6, height: 5.0), xRadius: 0.5, yRadius: 0.5)
+                let rightBar = NSBezierPath(roundedRect: NSRect(x: 9.65, y: 7.0, width: 1.6, height: 5.0), xRadius: 0.5, yRadius: 0.5)
+                leftBar.fill()
+                rightBar.fill()
+            } else {
+                let playPath = NSBezierPath()
+                playPath.move(to: NSPoint(x: 7.2, y: 12.1))
+                playPath.line(to: NSPoint(x: 11.8, y: 9.5))
+                playPath.line(to: NSPoint(x: 7.2, y: 6.9))
+                playPath.close()
+                playPath.fill()
+            }
+            return true
+        }
+        image.isTemplate = true
+        return image
+    }
+
+    func updateStatusBarIcon(isPaused: Bool) {
+        guard let button = statusItem?.button else { return }
+        button.title = ""
+        button.image = makeMenuBarIcon(isPaused: isPaused)
+        button.imagePosition = .imageOnly
+        button.appearsDisabled = isPaused
+        button.toolTip = isPaused ? "Macground (Paused): \(mediaURL.lastPathComponent)" : "Macground: \(mediaURL.lastPathComponent)"
+    }
+
     func setupStatusBarItem() {
         if statusItem == nil {
             statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         }
         if let button = statusItem?.button {
-            button.title = ""
-            let icon: NSImage? = {
-                if let img = NSImage(systemSymbolName: "play.desktopcomputer", accessibilityDescription: "Macground") {
-                    return img
-                }
-                if let img = NSImage(systemSymbolName: "display", accessibilityDescription: "Macground") {
-                    return img
-                }
-                return NSImage(systemSymbolName: "photo.tv", accessibilityDescription: "Macground")
-            }()
-            if let icon = icon {
-                icon.isTemplate = true
-                button.image = icon
-                button.imagePosition = .imageOnly
-            } else {
-                button.title = "🖥"
-            }
-            button.toolTip = "Macground: \(mediaURL.lastPathComponent)"
+            button.target = self
+            button.action = #selector(togglePopover(_:))
         }
-        let menu = NSMenu()
-        menu.autoenablesItems = false
-
-        let titleItem = NSMenuItem(title: "Macground", action: nil, keyEquivalent: "")
-        titleItem.isEnabled = false
-        menu.addItem(titleItem)
-
-        let subtitle = playlist.count > 1 ? "\(mediaURL.lastPathComponent) (\(playlistIndex + 1)/\(playlist.count))" : mediaURL.lastPathComponent
-        let currentItem = NSMenuItem(title: "Current: \(subtitle)", action: nil, keyEquivalent: "")
-        currentItem.isEnabled = false
-        menu.addItem(currentItem)
-        menu.addItem(NSMenuItem.separator())
-
-        if playlist.count > 1 {
-            let nextItem = NSMenuItem(title: "Next Wallpaper", action: #selector(playNextWallpaper), keyEquivalent: "n")
-            nextItem.target = self
-            nextItem.image = NSImage(systemSymbolName: "forward.fill", accessibilityDescription: nil)
-            menu.addItem(nextItem)
-
-            let prevItem = NSMenuItem(title: "Previous Wallpaper", action: #selector(playPreviousWallpaper), keyEquivalent: "b")
-            prevItem.target = self
-            prevItem.image = NSImage(systemSymbolName: "backward.fill", accessibilityDescription: nil)
-            menu.addItem(prevItem)
-
-            let shuffleItem = NSMenuItem(title: "Shuffle Playlist", action: #selector(toggleShuffle), keyEquivalent: "")
-            shuffleItem.target = self
-            shuffleItem.image = NSImage(systemSymbolName: "shuffle", accessibilityDescription: nil)
-            shuffleItem.state = isShuffle ? .on : .off
-            menu.addItem(shuffleItem)
-
-            let rotateMenu = NSMenu()
-            let intervals: [(String, TimeInterval)] = [
-                ("Off (Manual)", 0),
-                ("1 Minute", 60),
-                ("5 Minutes", 300),
-                ("15 Minutes", 900),
-                ("30 Minutes", 1800),
-                ("1 Hour", 3600)
-            ]
-            for (label, sec) in intervals {
-                let it = NSMenuItem(title: label, action: #selector(selectRotationInterval(_:)), keyEquivalent: "")
-                it.target = self
-                it.representedObject = NSNumber(value: sec)
-                if abs(rotationInterval - sec) < 1.0 {
-                    it.state = .on
-                }
-                rotateMenu.addItem(it)
-            }
-            let rotateParent = NSMenuItem(title: "Auto-Rotate Interval", action: nil, keyEquivalent: "")
-            rotateParent.image = NSImage(systemSymbolName: "timer", accessibilityDescription: nil)
-            rotateParent.submenu = rotateMenu
-            menu.addItem(rotateParent)
-
-            menu.addItem(NSMenuItem.separator())
+        if popover == nil {
+            let vc = PopoverContentViewController()
+            vc.appDelegate = self
+            let pop = NSPopover()
+            pop.contentViewController = vc
+            pop.behavior = .transient
+            pop.animates = true
+            self.popoverVC = vc
+            self.popover = pop
         }
+        let isCurrentlyPaused = userManuallyPaused || isScreenLocked || isDisplayAsleep || (pauseOnBattery && isRunningOnBattery()) || (pauseOnLowPower && ProcessInfo.processInfo.isLowPowerModeEnabled)
+        updateStatusBarIcon(isPaused: isCurrentlyPaused)
+        popoverVC?.refreshUI()
+    }
 
-        let changeItem = NSMenuItem(title: "Change Wallpaper...", action: #selector(openWallpaperFilePicker), keyEquivalent: "o")
-        changeItem.target = self
-        changeItem.image = NSImage(systemSymbolName: "photo.badge.plus", accessibilityDescription: nil)
-        menu.addItem(changeItem)
-
-        let recentsMenu = NSMenu()
-        let recents = loadRecents()
-        if recents.isEmpty {
-            let emptyItem = NSMenuItem(title: "No Recent Wallpapers", action: nil, keyEquivalent: "")
-            emptyItem.isEnabled = false
-            recentsMenu.addItem(emptyItem)
+    @objc func togglePopover(_ sender: AnyObject?) {
+        guard let pop = popover, let button = statusItem?.button else { return }
+        if pop.isShown {
+            pop.performClose(sender)
         } else {
-            for path in recents {
-                let u = URL(fileURLWithPath: path)
-                let item = NSMenuItem(title: u.lastPathComponent, action: #selector(selectRecentWallpaper(_:)), keyEquivalent: "")
-                item.target = self
-                item.representedObject = path
-                item.toolTip = path
-                if path == mediaURL.path {
-                    item.state = .on
-                }
-                recentsMenu.addItem(item)
-            }
-            recentsMenu.addItem(NSMenuItem.separator())
-            let clearItem = NSMenuItem(title: "Clear Recents", action: #selector(clearRecents), keyEquivalent: "")
-            clearItem.target = self
-            clearItem.image = NSImage(systemSymbolName: "trash", accessibilityDescription: nil)
-            recentsMenu.addItem(clearItem)
+            popoverVC?.refreshUI()
+            NSApp.activate(ignoringOtherApps: true)
+            pop.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         }
-        let recentsParentItem = NSMenuItem(title: "Recent Wallpapers", action: nil, keyEquivalent: "")
-        recentsParentItem.image = NSImage(systemSymbolName: "clock.arrow.circlepath", accessibilityDescription: nil)
-        recentsParentItem.submenu = recentsMenu
-        menu.addItem(recentsParentItem)
-
-        menu.addItem(NSMenuItem.separator())
-
-        let batteryMenu = NSMenu()
-        let batteryToggleItem = NSMenuItem(title: "Pause on Battery Power", action: #selector(togglePauseOnBattery), keyEquivalent: "")
-        batteryToggleItem.target = self
-        batteryToggleItem.image = NSImage(systemSymbolName: "battery.50", accessibilityDescription: nil)
-        batteryToggleItem.state = pauseOnBattery ? .on : .off
-        batteryMenu.addItem(batteryToggleItem)
-
-        let lowPowerToggleItem = NSMenuItem(title: "Pause in Low Power Mode", action: #selector(togglePauseOnLowPower), keyEquivalent: "")
-        lowPowerToggleItem.target = self
-        lowPowerToggleItem.image = NSImage(systemSymbolName: "leaf.fill", accessibilityDescription: nil)
-        lowPowerToggleItem.state = pauseOnLowPower ? .on : .off
-        batteryMenu.addItem(lowPowerToggleItem)
-
-        let batteryParentItem = NSMenuItem(title: "Energy & Battery Saver", action: nil, keyEquivalent: "")
-        batteryParentItem.image = NSImage(systemSymbolName: "bolt.battery", accessibilityDescription: nil)
-        batteryParentItem.submenu = batteryMenu
-        menu.addItem(batteryParentItem)
-
-        menu.addItem(NSMenuItem.separator())
-
-        playPauseMenuItem = NSMenuItem(
-            title: userManuallyPaused ? "Resume Wallpaper" : "Pause Wallpaper",
-            action: #selector(togglePlayPause),
-            keyEquivalent: "p"
-        )
-        playPauseMenuItem?.target = self
-        playPauseMenuItem?.image = NSImage(systemSymbolName: userManuallyPaused ? "play.fill" : "pause.fill", accessibilityDescription: nil)
-        menu.addItem(playPauseMenuItem!)
-
-        let speedMenu = NSMenu()
-        let speedOptions: [(String, Float)] = [
-            ("0.25x (Super Slow)", 0.25),
-            ("0.5x (Slow-Mo)", 0.5),
-            ("0.75x (Cinematic)", 0.75),
-            ("1.0x (Normal)", 1.0),
-            ("1.25x (Fast)", 1.25),
-            ("1.5x (Very Fast)", 1.5),
-            ("2.0x (Double Speed)", 2.0)
-        ]
-        for (label, s) in speedOptions {
-            let item = NSMenuItem(title: label, action: #selector(selectSpeed(_:)), keyEquivalent: "")
-            item.target = self
-            item.representedObject = NSNumber(value: s)
-            if abs(currentSpeed - s) < 0.05 {
-                item.state = .on
-            }
-            speedMenu.addItem(item)
-        }
-        let speedParentItem = NSMenuItem(title: "Playback Speed (\(String(format: "%.2fx", currentSpeed)))", action: nil, keyEquivalent: "")
-        speedParentItem.image = NSImage(systemSymbolName: "speedometer", accessibilityDescription: nil)
-        speedParentItem.submenu = speedMenu
-        if isGIF {
-            speedParentItem.isEnabled = false
-        }
-        menu.addItem(speedParentItem)
-
-        menu.addItem(NSMenuItem.separator())
-        let quitItem = NSMenuItem(title: "Stop Wallpaper", action: #selector(quitApp), keyEquivalent: "q")
-        quitItem.target = self
-        quitItem.image = NSImage(systemSymbolName: "power", accessibilityDescription: nil)
-        menu.addItem(quitItem)
-
-        statusItem?.menu = menu
     }
 
     @objc func playNextWallpaper() {
@@ -396,14 +923,13 @@ class WallpaperAppDelegate: NSObject, NSApplicationDelegate {
 
     @objc func toggleShuffle() {
         isShuffle.toggle()
-        setupStatusBarItem()
+        popoverVC?.refreshUI()
     }
 
-    @objc func selectRotationInterval(_ sender: NSMenuItem) {
-        guard let secondsNum = sender.representedObject as? NSNumber else { return }
-        rotationInterval = secondsNum.doubleValue
+    func setRotationInterval(_ sec: TimeInterval) {
+        rotationInterval = sec
         restartRotationTimer()
-        setupStatusBarItem()
+        popoverVC?.refreshUI()
     }
 
     func restartRotationTimer() {
@@ -415,16 +941,40 @@ class WallpaperAppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    func setFillScreen(_ fill: Bool) {
+        guard self.fillScreen != fill else { return }
+        self.fillScreen = fill
+        updateLaunchAgentIfPresent()
+        for player in players { player.pause() }
+        players.removeAll()
+        loopers.removeAll()
+        imageViews.removeAll()
+        for window in windows {
+            setupWindowContent(window: window)
+        }
+        evaluatePlaybackState()
+    }
+
+    func applySpeed(_ newSpeed: Float) {
+        currentSpeed = newSpeed
+        for player in players {
+            player.defaultRate = currentSpeed
+            if player.rate > 0 {
+                player.playImmediately(atRate: currentSpeed)
+            }
+        }
+        updateLaunchAgentIfPresent()
+        popoverVC?.refreshUI()
+    }
+
     @objc func togglePauseOnBattery() {
         pauseOnBattery.toggle()
         evaluatePlaybackState()
-        setupStatusBarItem()
     }
 
     @objc func togglePauseOnLowPower() {
         pauseOnLowPower.toggle()
         evaluatePlaybackState()
-        setupStatusBarItem()
     }
 
     @objc func powerStateDidChange() {
@@ -448,7 +998,7 @@ class WallpaperAppDelegate: NSObject, NSApplicationDelegate {
                     self.playlist = items
                     self.playlistIndex = 0
                     if self.rotationInterval == 0 {
-                        self.rotationInterval = 900 // default 15m for newly selected folder
+                        self.rotationInterval = 900
                     }
                     restartRotationTimer()
                     switchMedia(url: items[0])
@@ -462,18 +1012,9 @@ class WallpaperAppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    @objc func selectRecentWallpaper(_ sender: NSMenuItem) {
-        guard let path = sender.representedObject as? String else { return }
-        let selectedURL = URL(fileURLWithPath: path)
-        self.playlist = [selectedURL]
-        self.playlistIndex = 0
-        restartRotationTimer()
-        switchMedia(url: selectedURL)
-    }
-
-    @objc func clearRecents() {
+    func clearRecents() {
         try? FileManager.default.removeItem(at: recentsURL)
-        setupStatusBarItem()
+        popoverVC?.refreshUI()
     }
 
     func switchMedia(url: URL) {
@@ -495,7 +1036,7 @@ class WallpaperAppDelegate: NSObject, NSApplicationDelegate {
         }
 
         evaluatePlaybackState()
-        setupStatusBarItem()
+        popoverVC?.refreshUI()
 
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             self?.syncLockScreen(mediaURL: url)
@@ -540,33 +1081,18 @@ class WallpaperAppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    @objc func selectSpeed(_ sender: NSMenuItem) {
-        guard let speedNum = sender.representedObject as? NSNumber else { return }
-        let newSpeed = speedNum.floatValue
-        currentSpeed = newSpeed
-        for player in players {
-            player.defaultRate = currentSpeed
-            if player.rate > 0 {
-                player.playImmediately(atRate: currentSpeed)
-            }
-        }
-        updateLaunchAgentIfPresent()
-        setupStatusBarItem()
-    }
-
     @objc func togglePlayPause() {
         let isCurrentlyPlaying = isGIF ? (imageViews.first?.animates ?? true) : players.contains { p in p.rate > 0 }
         if isCurrentlyPlaying {
             userManuallyPaused = true
             pauseAllPlayers()
-            playPauseMenuItem?.title = "Resume Wallpaper"
-            playPauseMenuItem?.image = NSImage(systemSymbolName: "play.fill", accessibilityDescription: nil)
+            updateStatusBarIcon(isPaused: true)
         } else {
             userManuallyPaused = false
             resumeAllPlayers()
-            playPauseMenuItem?.title = "Pause Wallpaper"
-            playPauseMenuItem?.image = NSImage(systemSymbolName: "pause.fill", accessibilityDescription: nil)
+            updateStatusBarIcon(isPaused: false)
         }
+        popoverVC?.refreshUI()
     }
 
     @objc func quitApp() {
@@ -604,42 +1130,30 @@ class WallpaperAppDelegate: NSObject, NSApplicationDelegate {
 
         if userManuallyPaused || isScreenLocked || isDisplayAsleep || batteryBlock || lowPowerBlock {
             pauseAllPlayers()
-            if batteryBlock {
-                playPauseMenuItem?.title = "Paused (On Battery)"
-                playPauseMenuItem?.image = NSImage(systemSymbolName: "battery.50", accessibilityDescription: nil)
-            } else if lowPowerBlock {
-                playPauseMenuItem?.title = "Paused (Low Power Mode)"
-                playPauseMenuItem?.image = NSImage(systemSymbolName: "leaf.fill", accessibilityDescription: nil)
-            } else {
-                playPauseMenuItem?.title = "Resume Wallpaper"
-                playPauseMenuItem?.image = NSImage(systemSymbolName: "play.fill", accessibilityDescription: nil)
-            }
+            updateStatusBarIcon(isPaused: true)
+            popoverVC?.refreshUI()
             return
         }
 
         let isAnyVisible = windows.isEmpty ? true : windows.contains { w in w.occlusionState.contains(.visible) }
         if isAnyVisible {
             resumeAllPlayers()
-            playPauseMenuItem?.title = "Pause Wallpaper"
-            playPauseMenuItem?.image = NSImage(systemSymbolName: "pause.fill", accessibilityDescription: nil)
+            updateStatusBarIcon(isPaused: false)
         } else {
             pauseAllPlayers()
-            playPauseMenuItem?.title = "Resume Wallpaper"
-            playPauseMenuItem?.image = NSImage(systemSymbolName: "play.fill", accessibilityDescription: nil)
+            updateStatusBarIcon(isPaused: true)
         }
+        popoverVC?.refreshUI()
     }
 
-    @objc func windowOcclusionDidChange() {
-        evaluatePlaybackState()
-    }
-
-    @objc func spaceDidChange() {
-        evaluatePlaybackState()
-    }
+    @objc func windowOcclusionDidChange() { evaluatePlaybackState() }
+    @objc func spaceDidChange() { evaluatePlaybackState() }
 
     @objc func sessionDidSleep() {
         isDisplayAsleep = true
         pauseAllPlayers()
+        updateStatusBarIcon(isPaused: true)
+        popoverVC?.refreshUI()
     }
 
     @objc func sessionDidWake() {
@@ -650,6 +1164,7 @@ class WallpaperAppDelegate: NSObject, NSApplicationDelegate {
     @objc func sessionDidLock() {
         isScreenLocked = true
         pauseAllPlayers()
+        updateStatusBarIcon(isPaused: true)
     }
 
     @objc func sessionDidUnlock() {
@@ -668,12 +1183,8 @@ class WallpaperAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc func screensDidChange() {
-        for player in players {
-            player.pause()
-        }
-        for window in windows {
-            window.orderOut(nil)
-        }
+        for player in players { player.pause() }
+        for window in windows { window.orderOut(nil) }
         windows.removeAll()
         players.removeAll()
         loopers.removeAll()
@@ -838,7 +1349,7 @@ if let path = targetPath {
                 playlistItems = files
                 resolvedURL = files[0]
                 if rotateInterval == 0 {
-                    rotateInterval = 900 // default 15m for folder
+                    rotateInterval = 900
                 }
             }
         } else {
@@ -851,7 +1362,6 @@ if resolvedURL == nil && !playlistItems.isEmpty {
     resolvedURL = playlistItems[0]
 }
 
-// Fallback to recent wallpaper if none specified
 if resolvedURL == nil {
     let home = FileManager.default.homeDirectoryForCurrentUser
     let recURL = home.appendingPathComponent(".macground_recents.json")
@@ -867,7 +1377,6 @@ if resolvedURL == nil {
 }
 
 guard let activeURL = resolvedURL else {
-    // If still no wallpaper found, launch the picker directly
     let dummyURL = URL(fileURLWithPath: "/tmp/dummy.mp4")
     let delegate = WallpaperAppDelegate(
         mediaURL: dummyURL,
@@ -1438,13 +1947,11 @@ def build_macos_app_bundle(output_dir: Path | None = None) -> Path:
     macos_dir.mkdir(parents=True, exist_ok=True)
     resources_dir.mkdir(parents=True, exist_ok=True)
 
-    # 1. Compile native helpers
+    # 1. Compile native Swift desktop player directly as the app's main Mach-O executable
     desktop_bin = ensure_compiled_binary()
-    converter_bin = ensure_media_converter_binary()
-
-    shutil.copy2(desktop_bin, resources_dir / "desktop_video_player")
-    shutil.copy2(converter_bin, resources_dir / "media_to_mov")
-    shutil.copy2(Path(__file__).resolve(), resources_dir / "Macground.py")
+    executable_path = macos_dir / "Macground"
+    shutil.copy2(desktop_bin, executable_path)
+    os.chmod(executable_path, 0o755)
 
     # 2. Generate native icon
     icon_path = resources_dir / "AppIcon.icns"
@@ -1470,18 +1977,7 @@ def build_macos_app_bundle(output_dir: Path | None = None) -> Path:
 
     (contents_dir / "PkgInfo").write_bytes(b"APPL????")
 
-    # 4. Create executable launcher script
-    launcher_path = macos_dir / "Macground"
-    launcher_script = f"""#!/bin/sh
-DIR="$(cd "$(dirname "$0")/../Resources" && pwd)"
-export PATH="/usr/bin:/bin:/usr/sbin:/sbin:$PATH"
-cd "$DIR"
-exec /usr/bin/python3 "$DIR/Macground.py" --mode desktop "$@"
-"""
-    launcher_path.write_text(launcher_script, encoding="utf-8")
-    os.chmod(launcher_path, 0o755)
-
-    print(f"[+] Created standalone macOS app: {app_path}")
+    print(f"[+] Created standalone pure-Swift macOS app: {app_path}")
     return app_path
 
 
@@ -2354,7 +2850,7 @@ def main():
 
         # If no recents, check current and script folder for any media
         if not target_path:
-            for sdir in [Path.cwd(), Path(__file__).resolve().parent, Path("/Users/mac/Desktop/test")]:
+            for sdir in [Path.cwd(), Path(__file__).resolve().parent]:
                 if sdir.exists():
                     found_media = scan_media_paths(sdir)
                     if found_media:

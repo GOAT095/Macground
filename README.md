@@ -28,18 +28,13 @@
 - **🔁 Seamless Looping & Ping-Pong Bounce (`--ping-pong`, `--crossfade`):**
   - **Ping-Pong Mode (`--ping-pong`):** Plays video forward and then in reverse back to the start, creating a natural seamless bounce loop with zero jump cut.
   - **Crossfade (`--crossfade <frames>`):** Smoothly dissolves loop boundaries so looping animations feel infinite.
-- **🖥️ Native macOS Menu Bar Controls (`NSStatusItem`):** Uses an Apple HIG-compliant monochrome template SF Symbol (`play.desktopcomputer`) in the top-right menu bar:
-  - **Current File Indicator:** Displays the active wallpaper and playlist position (`1/8`).
-  - **Next / Previous / Shuffle Controls:** Instant playlist navigation.
-  - **Change Wallpaper...:** Launches a native macOS file dialog (`NSOpenPanel`) to browse and swap wallpapers directly from Finder. Automatically syncs to **both** your Desktop and Lock Screen in real time.
-  - **Recent Wallpapers:** Fast one-click switching between your recently used wallpapers.
-  - **Energy & Battery Saver Submenu:** One-click toggles for "Pause on Battery Power" and "Pause in Low Power Mode".
-  - **Playback Speed Control:** Toggle between 0.25x, 0.5x, 0.75x, 1.0x, 1.25x, 1.5x, and 2.0x on the fly.
-  - **Pause / Resume:** Instant playback toggle with real-time status indication.
-  - **Stop Wallpaper:** Cleanly exits the background process.
-- **📦 Standalone `.app` Bundle (`--build-app` / `--install-app`):**
-  - Package Macground into a native double-clickable `Macground.app` with an embedded app icon.
-  - Configured with `LSUIElement=true` to run cleanly as a menu bar agent with zero Dock clutter.
+- **🖥️ Modern Frosted-Glass Menu Bar Popover (`NSPopover`):** Uses a custom Retina vector template icon in the top-right menu bar that opens a translucent Control Center-style popover:
+  - **Live Status & Hero Card:** Shows a live thumbnail preview of the active video/GIF, status badge (`Playing`, `On Battery`, `Low Power`, `Paused`), transport controls (**Previous**, **Play/Pause**, **Next**), and a **Change…** picker.
+  - **Speed & Display Segmented Controls:** Switch playback speed (`0.5x`, `0.75x`, `1x`, `1.5x`, `2x`) and scaling (`Fill` / `Fit`) with one click.
+  - **Energy & Battery Saver Switches:** Native toggle switches for **Pause on Battery** and **Pause in Low Power**.
+  - **Playlist & Recents:** Shuffle toggle, auto-rotation interval picker, and quick-switch **Recents** menu.
+- **📦 Pure Swift `.app` Bundle (`--build-app` / `--install-app`):**
+  - Packages Macground into a standalone, double-clickable native `arm64` Swift executable (`Macground.app`) with zero Python wrapper inside the bundle and `LSUIElement=true` for zero Dock clutter.
 - **🚀 Launch at Login (`--startup` / `--no-startup`):** Auto-starts your chosen desktop wallpaper upon user login using a lightweight native user LaunchAgent (`~/Library/LaunchAgents/com.macground.desktop.plist`), completely independent of terminal sessions.
 - **🔒 Native 4K @ 60 FPS Lock Screen Engine (`--mode lockscreen`):** Encodes your videos at native 4K UHD resolution (`3840x2160`) at a silky-smooth **60 FPS** with high-bitrate HEVC compression (~50 Mbps target). Features **Direct GPU Buffer Transfer** (zero CPU memcpy) matching Apple's native `4KSDR240FPS` Aerial format, hardlinking (`os.link`) the result across all Aerial slots so it uses 0 extra disk space and encodes in seconds.
 - **🪶 Zero `pip` Dependencies:** Uses only the Python standard library and macOS's built-in Xcode Command Line Tools (`xcrun swiftc`).
@@ -131,5 +126,7 @@ Distributed under the **MIT License**.
 
 
 ## Demo
+
+![Macground Menu Bar UI](preview.png)
 
 [Watch Demo](show.mp4)
