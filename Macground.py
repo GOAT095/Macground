@@ -1891,43 +1891,337 @@ def scan_media_paths(target: Path) -> list[Path]:
 
 
 def build_app_icon_icns(output_path: Path):
-    """Generates a native Apple ICNS icon with a modern rounded-rect dark gradient & SF Symbol."""
-    swift_icon_gen = """
+    """Generates a high-craft, Retina multi-resolution Apple ICNS icon for Macground."""
+    swift_icon_gen = r"""
 import Cocoa
 
-let img = NSImage(size: NSSize(width: 512, height: 512))
-img.lockFocus()
-let rect = NSRect(x: 0, y: 0, width: 512, height: 512)
-let path = NSBezierPath(roundedRect: rect, xRadius: 110, yRadius: 110)
-
-let gradient = NSGradient(colors: [
-    NSColor(calibratedRed: 0.10, green: 0.12, blue: 0.20, alpha: 1.0),
-    NSColor(calibratedRed: 0.16, green: 0.28, blue: 0.52, alpha: 1.0)
-])
-gradient?.draw(in: path, angle: 45)
-
-if let symbol = NSImage(systemSymbolName: "play.desktopcomputer", accessibilityDescription: nil) {
-    let symRect = NSRect(x: 106, y: 106, width: 300, height: 300)
-    symbol.draw(in: symRect, from: .zero, operation: .sourceOver, fraction: 1.0)
+let size: CGFloat = 1024.0
+guard let rep = NSBitmapImageRep(
+    bitmapDataPlanes: nil,
+    pixelsWide: Int(size),
+    pixelsHigh: Int(size),
+    bitsPerSample: 8,
+    samplesPerPixel: 4,
+    hasAlpha: true,
+    isPlanar: false,
+    colorSpaceName: .deviceRGB,
+    bytesPerRow: 0,
+    bitsPerPixel: 0
+), let ctx = NSGraphicsContext(bitmapImageRep: rep) else {
+    exit(1)
 }
-img.unlockFocus()
 
-if let tiff = img.tiffRepresentation,
-   let rep = NSBitmapImageRep(data: tiff),
-   let png = rep.representation(using: .png, properties: [:]) {
-    try? png.write(to: URL(fileURLWithPath: "/tmp/macground_app_icon_512.png"))
+NSGraphicsContext.saveGraphicsState()
+NSGraphicsContext.current = ctx
+let cg = ctx.cgContext
+
+// 1. Outer macOS Squircle (standard 824x824 inside 1024x1024 with soft drop shadow)
+let squircleRect = NSRect(x: 100, y: 100, width: 824, height: 824)
+let squirclePath = NSBezierPath(roundedRect: squircleRect, xRadius: 185, yRadius: 185)
+
+cg.saveGState()
+let outerShadow = NSShadow()
+outerShadow.shadowColor = NSColor.black.withAlphaComponent(0.45)
+outerShadow.shadowOffset = NSSize(width: 0, height: -18)
+outerShadow.shadowBlurRadius = 34
+outerShadow.set()
+NSColor(calibratedRed: 0.06, green: 0.08, blue: 0.16, alpha: 1.0).setFill()
+squirclePath.fill()
+cg.restoreGState()
+
+// Clip to squircle for internal layers
+cg.saveGState()
+squirclePath.addClip()
+
+// Deep midnight-indigo base gradient
+let baseGrad = NSGradient(colors: [
+    NSColor(calibratedRed: 0.06, green: 0.08, blue: 0.16, alpha: 1.0),
+    NSColor(calibratedRed: 0.10, green: 0.15, blue: 0.30, alpha: 1.0),
+    NSColor(calibratedRed: 0.08, green: 0.11, blue: 0.24, alpha: 1.0)
+])
+baseGrad?.draw(in: squircleRect, angle: -55)
+
+// Ambient radial glows (cyan top-left, violet bottom-right)
+let colorSpace = CGColorSpaceCreateDeviceRGB()
+if let cyanGlow = CGGradient(
+    colorsSpace: colorSpace,
+    colors: [
+        NSColor(calibratedRed: 0.16, green: 0.68, blue: 0.98, alpha: 0.28).cgColor,
+        NSColor(calibratedRed: 0.16, green: 0.68, blue: 0.98, alpha: 0.0).cgColor
+    ] as CFArray,
+    locations: [0.0, 1.0]
+) {
+    cg.drawRadialGradient(
+        cyanGlow,
+        startCenter: CGPoint(x: 280, y: 780),
+        startRadius: 0,
+        endCenter: CGPoint(x: 280, y: 780),
+        endRadius: 540,
+        options: []
+    )
+}
+
+if let violetGlow = CGGradient(
+    colorsSpace: colorSpace,
+    colors: [
+        NSColor(calibratedRed: 0.58, green: 0.28, blue: 0.96, alpha: 0.26).cgColor,
+        NSColor(calibratedRed: 0.58, green: 0.28, blue: 0.96, alpha: 0.0).cgColor
+    ] as CFArray,
+    locations: [0.0, 1.0]
+) {
+    cg.drawRadialGradient(
+        violetGlow,
+        startCenter: CGPoint(x: 760, y: 240),
+        startRadius: 0,
+        endCenter: CGPoint(x: 760, y: 240),
+        endRadius: 520,
+        options: []
+    )
+}
+
+// 2. Studio Display Stand (sleek brushed aluminum neck & base)
+let standBaseRect = NSRect(x: 412, y: 214, width: 200, height: 22)
+let standBasePath = NSBezierPath(roundedRect: standBaseRect, xRadius: 11, yRadius: 11)
+let standGrad = NSGradient(colors: [
+    NSColor(calibratedWhite: 0.85, alpha: 0.95),
+    NSColor(calibratedWhite: 0.50, alpha: 0.95)
+])
+standGrad?.draw(in: standBasePath, angle: 90)
+
+let neckRect = NSRect(x: 486, y: 232, width: 52, height: 96)
+let neckPath = NSBezierPath(rect: neckRect)
+let neckGrad = NSGradient(colors: [
+    NSColor(calibratedWhite: 0.42, alpha: 1.0),
+    NSColor(calibratedWhite: 0.72, alpha: 1.0),
+    NSColor(calibratedWhite: 0.52, alpha: 1.0)
+])
+neckGrad?.draw(in: neckPath, angle: 90)
+
+// 3. Floating Display Bezel
+let bezelRect = NSRect(x: 206, y: 312, width: 612, height: 422)
+let bezelPath = NSBezierPath(roundedRect: bezelRect, xRadius: 42, yRadius: 42)
+
+cg.saveGState()
+let displayShadow = NSShadow()
+displayShadow.shadowColor = NSColor.black.withAlphaComponent(0.55)
+displayShadow.shadowOffset = NSSize(width: 0, height: -18)
+displayShadow.shadowBlurRadius = 36
+displayShadow.set()
+NSColor(calibratedRed: 0.08, green: 0.10, blue: 0.16, alpha: 1.0).setFill()
+bezelPath.fill()
+cg.restoreGState()
+
+// Metallic bezel rim
+let bezelStrokeGrad = NSGradient(colors: [
+    NSColor(calibratedWhite: 0.85, alpha: 0.45),
+    NSColor(calibratedWhite: 0.35, alpha: 0.25)
+])
+bezelStrokeGrad?.draw(in: bezelPath, angle: -90)
+NSColor(calibratedRed: 0.06, green: 0.07, blue: 0.12, alpha: 1.0).setFill()
+NSBezierPath(roundedRect: bezelRect.insetBy(dx: 3, dy: 3), xRadius: 39, yRadius: 39).fill()
+
+// 4. Inner Live Wallpaper Screen
+let screenRect = bezelRect.insetBy(dx: 16, dy: 16)
+let screenPath = NSBezierPath(roundedRect: screenRect, xRadius: 28, yRadius: 28)
+
+cg.saveGState()
+screenPath.addClip()
+
+// Vibrant aurora / twilight sky gradient
+let skyGrad = NSGradient(colors: [
+    NSColor(calibratedRed: 0.12, green: 0.10, blue: 0.36, alpha: 1.0),
+    NSColor(calibratedRed: 0.14, green: 0.46, blue: 0.78, alpha: 1.0),
+    NSColor(calibratedRed: 0.22, green: 0.80, blue: 0.86, alpha: 1.0),
+    NSColor(calibratedRed: 0.98, green: 0.56, blue: 0.44, alpha: 1.0)
+], atLocations: [0.0, 0.38, 0.72, 1.0], colorSpace: .deviceRGB)
+skyGrad?.draw(in: screenRect, angle: -82)
+
+// Soft glowing sun / moon orb behind mountains
+if let sunGlow = CGGradient(
+    colorsSpace: colorSpace,
+    colors: [
+        NSColor(calibratedRed: 1.0, green: 0.88, blue: 0.72, alpha: 0.92).cgColor,
+        NSColor(calibratedRed: 1.0, green: 0.58, blue: 0.48, alpha: 0.0).cgColor
+    ] as CFArray,
+    locations: [0.0, 1.0]
+) {
+    cg.drawRadialGradient(
+        sunGlow,
+        startCenter: CGPoint(x: 620, y: 540),
+        startRadius: 0,
+        endCenter: CGPoint(x: 620, y: 540),
+        endRadius: 150,
+        options: []
+    )
+}
+
+// Crisp glowing orb
+NSColor(calibratedRed: 1.0, green: 0.94, blue: 0.84, alpha: 0.95).setFill()
+NSBezierPath(ovalIn: NSRect(x: 586, y: 506, width: 68, height: 68)).fill()
+
+// Subtle twinkling stars
+let stars: [(CGFloat, CGFloat, CGFloat)] = [
+    (290, 660, 4.5), (370, 682, 3.2), (480, 650, 3.8),
+    (710, 672, 4.2), (755, 622, 3.0), (265, 595, 3.0)
+]
+for (sx, sy, sr) in stars {
+    NSColor.white.withAlphaComponent(0.75).setFill()
+    NSBezierPath(ovalIn: NSRect(x: sx - sr, y: sy - sr, width: sr * 2, height: sr * 2)).fill()
+}
+
+// Back mountain range
+let backMountain = NSBezierPath()
+backMountain.move(to: NSPoint(x: screenRect.minX, y: screenRect.minY))
+backMountain.line(to: NSPoint(x: screenRect.minX, y: 455))
+backMountain.curve(
+    to: NSPoint(x: 470, y: 505),
+    controlPoint1: NSPoint(x: 310, y: 535),
+    controlPoint2: NSPoint(x: 390, y: 460)
+)
+backMountain.curve(
+    to: NSPoint(x: screenRect.maxX, y: 468),
+    controlPoint1: NSPoint(x: 565, y: 555),
+    controlPoint2: NSPoint(x: 680, y: 515)
+)
+backMountain.line(to: NSPoint(x: screenRect.maxX, y: screenRect.minY))
+backMountain.close()
+let backMtnGrad = NSGradient(colors: [
+    NSColor(calibratedRed: 0.14, green: 0.16, blue: 0.40, alpha: 0.92),
+    NSColor(calibratedRed: 0.24, green: 0.22, blue: 0.52, alpha: 0.92)
+])
+backMtnGrad?.draw(in: backMountain, angle: -90)
+
+// Front wave / foreground ridge
+let frontRidge = NSBezierPath()
+frontRidge.move(to: NSPoint(x: screenRect.minX, y: screenRect.minY))
+frontRidge.line(to: NSPoint(x: screenRect.minX, y: 412))
+frontRidge.curve(
+    to: NSPoint(x: 540, y: 395),
+    controlPoint1: NSPoint(x: 325, y: 365),
+    controlPoint2: NSPoint(x: 430, y: 450)
+)
+frontRidge.curve(
+    to: NSPoint(x: screenRect.maxX, y: 428),
+    controlPoint1: NSPoint(x: 645, y: 345),
+    controlPoint2: NSPoint(x: 730, y: 410)
+)
+frontRidge.line(to: NSPoint(x: screenRect.maxX, y: screenRect.minY))
+frontRidge.close()
+let frontGrad = NSGradient(colors: [
+    NSColor(calibratedRed: 0.06, green: 0.08, blue: 0.22, alpha: 0.98),
+    NSColor(calibratedRed: 0.10, green: 0.14, blue: 0.34, alpha: 0.98)
+])
+frontGrad?.draw(in: frontRidge, angle: -90)
+
+cg.restoreGState()
+
+// Subtle screen glass reflection along top half
+let glossPath = NSBezierPath(roundedRect: screenRect, xRadius: 28, yRadius: 28)
+let glossGrad = NSGradient(colors: [
+    NSColor.white.withAlphaComponent(0.14),
+    NSColor.white.withAlphaComponent(0.0)
+])
+glossGrad?.draw(in: glossPath, angle: -75)
+
+// 5. Frosted-Glass Play Pill in Center of Screen
+let playCenter = NSPoint(x: screenRect.midX, y: screenRect.midY)
+let pillRadius: CGFloat = 68
+let pillRect = NSRect(
+    x: playCenter.x - pillRadius,
+    y: playCenter.y - pillRadius,
+    width: pillRadius * 2,
+    height: pillRadius * 2
+)
+let pillPath = NSBezierPath(ovalIn: pillRect)
+
+cg.saveGState()
+let pillShadow = NSShadow()
+pillShadow.shadowColor = NSColor.black.withAlphaComponent(0.45)
+pillShadow.shadowOffset = NSSize(width: 0, height: -8)
+pillShadow.shadowBlurRadius = 22
+pillShadow.set()
+NSColor(calibratedWhite: 1.0, alpha: 0.24).setFill()
+pillPath.fill()
+cg.restoreGState()
+
+NSColor.white.withAlphaComponent(0.55).setStroke()
+pillPath.lineWidth = 2.5
+pillPath.stroke()
+
+// Rounded Play Triangle inside pill
+let triPath = NSBezierPath()
+let p1 = NSPoint(x: playCenter.x - 20, y: playCenter.y + 30)
+let p2 = NSPoint(x: playCenter.x + 32, y: playCenter.y)
+let p3 = NSPoint(x: playCenter.x - 20, y: playCenter.y - 30)
+triPath.move(to: p1)
+triPath.line(to: p2)
+triPath.line(to: p3)
+triPath.close()
+triPath.lineJoinStyle = .round
+triPath.lineWidth = 8.0
+NSColor.white.setFill()
+NSColor.white.setStroke()
+triPath.fill()
+triPath.stroke()
+
+// Inner squircle glass rim highlight
+cg.restoreGState()
+let rimPath = NSBezierPath(roundedRect: squircleRect.insetBy(dx: 1.5, dy: 1.5), xRadius: 183.5, yRadius: 183.5)
+rimPath.lineWidth = 3.0
+NSColor.white.withAlphaComponent(0.16).setStroke()
+rimPath.stroke()
+
+NSGraphicsContext.restoreGraphicsState()
+
+if let png = rep.representation(using: .png, properties: [:]) {
+    try? png.write(to: URL(fileURLWithPath: "/tmp/macground_app_icon_1024.png"))
 }
 """
     subprocess.run(["swift", "-e", swift_icon_gen], check=True, capture_output=True)
-    temp_png = Path("/tmp/macground_app_icon_512.png")
-    if temp_png.exists():
-        png_data = temp_png.read_bytes()
-        temp_png.unlink(missing_ok=True)
+    master_png = Path("/tmp/macground_app_icon_1024.png")
+    if not master_png.exists():
+        raise RuntimeError("Failed to render 1024x1024 app icon PNG")
+
+    iconset_dir = Path("/tmp/Macground.iconset")
+    if iconset_dir.exists():
+        shutil.rmtree(iconset_dir)
+    iconset_dir.mkdir(parents=True, exist_ok=True)
+
+    sizes = [
+        (16, "icon_16x16.png"),
+        (32, "icon_16x16@2x.png"),
+        (32, "icon_32x32.png"),
+        (64, "icon_32x32@2x.png"),
+        (128, "icon_128x128.png"),
+        (256, "icon_128x128@2x.png"),
+        (256, "icon_256x256.png"),
+        (512, "icon_256x256@2x.png"),
+        (512, "icon_512x512.png"),
+        (1024, "icon_512x512@2x.png"),
+    ]
+    for px, fname in sizes:
+        subprocess.run(
+            ["sips", "-z", str(px), str(px), str(master_png), "--out", str(iconset_dir / fname)],
+            check=True,
+            capture_output=True,
+        )
+
+    res = subprocess.run(
+        ["iconutil", "-c", "icns", str(iconset_dir), "-o", str(output_path)],
+        capture_output=True,
+        text=True,
+    )
+    shutil.rmtree(iconset_dir, ignore_errors=True)
+
+    if res.returncode != 0 or not output_path.exists():
+        png_data = master_png.read_bytes()
         block_len = 8 + len(png_data)
-        block = b"ic09" + struct.pack(">I", block_len) + png_data
+        block = b"ic10" + struct.pack(">I", block_len) + png_data
         total_len = 8 + len(block)
         header = b"icns" + struct.pack(">I", total_len)
         output_path.write_bytes(header + block)
+
+    master_png.unlink(missing_ok=True)
 
 
 def build_macos_app_bundle(output_dir: Path | None = None) -> Path:
